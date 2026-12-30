@@ -13,5 +13,8 @@
   ],
   "exclude": [
     "docs"
-  ]
+  ],
+  "angularCompilerOptions": {
+    "strictTemplates": false
+  }
 }

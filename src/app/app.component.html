@@ -1,6 +1,7 @@
 <!-- https://material.io/icons/ -->
-@if (isLoading()) {
-  <mat-progress-bar [color]="progressBar.color" [mode]="progressBar.mode"></mat-progress-bar>
+@let mode = progressBar.mode();
+@if (isLoading() && mode) {
+  <mat-progress-bar [color]="progressBar.color()" [mode]="mode"></mat-progress-bar>
 }
 <header>
   <mat-toolbar>
@@ -20,15 +21,19 @@
 <section class="map-time-control">
   <mat-toolbar>
     <mat-toolbar-row class="bottom-toolbar">
-      <app-time-slider [dates]="datesString" [startTime]="startState.time"
-      (dateChange)="sliderOnChange($event)"></app-time-slider>
+      @let startTime = startState.time();
+      @let dates = datesString();
+      @if(dates.length){
+        <app-time-slider [dates]="dates" [startTime]="startTime"
+          (dateChange)="sliderOnChange($event)"></app-time-slider>
+      }
     </mat-toolbar-row>
     <mat-toolbar-row class="bottom-toolbar">
-      <span class="title" [ngClass]="{'disable':!datesString.length}">
-        {{ currentState.time | date: 'dd/M/yyyy - HH:mm'}}
+      <span class="title" [ngClass]="{'disable':!dates.length}">
+        {{ currentState.time() | date: 'dd/M/yyyy - HH:mm'}}
       </span>
       <button mat-icon-button aria-label="share map" title="share current map view" (click)="shareLink()">
-        <mat-icon >share</mat-icon>
+        <mat-icon>share</mat-icon>
       </button>
     </mat-toolbar-row>
   </mat-toolbar>
@@ -51,8 +56,8 @@
         </div>
         <div class="opacity-input">
           <label for="opacity-slider">Opacity:</label>
-          <mat-slider id="opacity-slider" showTickMarks (change)="setLayerOpacity($event)" min="0" max="1" step="0.1">
-            <input [value]="getLayerOpacity()" matSliderThumb>
+          <mat-slider id="opacity-slider" showTickMarks min="0" max="1" step="0.1">
+            <input [value]="getLayerOpacity()" matSliderThumb (change)="setLayerOpacity($event)">
           </mat-slider>
         </div>
         <div>
@@ -60,7 +65,8 @@
         </div>
       </div>
     }
-    <app-dwd-weather-reports [locations]="reportLocations" [places]="reportPlaces" class="col"></app-dwd-weather-reports>
+    <app-dwd-weather-reports [locations]="reportLocations" [places]="reportPlaces"
+      class="col"></app-dwd-weather-reports>
     <app-import-data [map]="map" class="col"></app-import-data>
   </section>
 }
@@ -71,7 +77,7 @@
         <div class="left" title="{{swVersion.available}}">version: {{swVersion.available}}</div>
       }
       <div class="right"><a href="https://github.com/boeckMt/ol-ng-dwd-Radar" target="_blank">check the
-      source code</a></div>
+          source code</a></div>
     </section>
   </footer>
 }

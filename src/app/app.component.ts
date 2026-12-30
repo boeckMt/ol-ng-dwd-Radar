@@ -1,7 +1,7 @@
-import { Component, ViewEncapsulation, OnInit, HostBinding, AfterViewInit, OnDestroy } from '@angular/core';
+import { Component, ViewEncapsulation, OnInit, HostBinding, AfterViewInit, OnDestroy, ChangeDetectionStrategy, signal, WritableSignal, effect } from '@angular/core';
 
 import { IdateChange, TimeSliderComponent } from './time-slider/time-slider.component';
-import { FormControl, FormsModule, ReactiveFormsModule } from '@angular/forms';
+import { FormControl, ReactiveFormsModule } from '@angular/forms';
 import { MatSnackBar } from '@angular/material/snack-bar';
 
 import olView from 'ol/View';
@@ -22,7 +22,7 @@ import { defaults as defaultControls } from 'ol/control/defaults';
 import { currentVersionKey, newVersionKey, PwaHelper } from './pwa.helper';
 import { DateTime } from 'luxon';
 import { WMSCapabilities } from 'ol/format';
-import { Icapabilities } from './ogc.types';
+import { Icapabilities, LayerEntity } from './ogc.types';
 import { checkIf5MinutesLater, checkDimensionTime, formatDate, getDatesBetween, addHours, getLocation as getUrlLocation, getSearchParamsFronString, getShareLink } from './utills';
 import { addLocationLayer, findLayerRecursive, getFeatureInfo, getLocation, getTileGrid } from './map.utills';
 import { ElementRef } from '@angular/core';
@@ -31,6 +31,7 @@ import { ProgressBarMode, MatProgressBar } from '@angular/material/progress-bar'
 import { ButtonControl } from './ol-custom-control';
 import { environment } from './../environments/environment';
 import { EventsKey } from 'ol/events';
+import { Extent } from 'ol/extent';
 import { unByKey } from 'ol/Observable';
 import { NgClass, DatePipe } from '@angular/common';
 import { MatToolbar, MatToolbarRow } from '@angular/material/toolbar';
@@ -45,8 +46,8 @@ import { ILocationItem, initLocations, IPlaceItem } from './data.utills';
 
 
 export interface IProgress {
-  mode: ProgressBarMode;
-  color: ThemePalette | 'debug';
+  mode: WritableSignal<ProgressBarMode | null>;
+  color: WritableSignal<ThemePalette | 'debug'>;
 }
 
 export interface IweatherlayerItem {
@@ -65,6 +66,7 @@ export interface IweatherlayerItem {
   styleUrls: ['app.component.scss'],
   encapsulation: ViewEncapsulation.None,
   // FormsModule, ReactiveFormsModule,
+  changeDetection: ChangeDetectionStrategy.Eager,
   imports: [MatToolbar, MatToolbarRow, MatProgressBar, MatIcon, MatIconButton, NgClass, TimeSliderComponent, MatFormField, MatSelect, MatOption, MatSlider, MatSliderThumb, DwdWeatherReportsComponent, ImportDataComponent, DatePipe, ReactiveFormsModule]
 })
 export class AppComponent implements OnInit, AfterViewInit, OnDestroy {
@@ -75,8 +77,8 @@ export class AppComponent implements OnInit, AfterViewInit, OnDestroy {
   useCapsFromStore = true;
 
   swVersion = {
-    current: null,
-    available: null
+    current: null as string | null,
+    available: null as string | null
   };
 
   mapSubs: EventsKey[] = [];
@@ -112,52 +114,52 @@ export class AppComponent implements OnInit, AfterViewInit, OnDestroy {
     { value: 'Fachlayer.Wetter.Kurzfristvorhersagen.Autowarn_Analyse', viewValue: 'Autowarn_Analyse' },
     { value: 'Fachlayer.Wetter.Kurzfristvorhersagen.Autowarn_Vorhersage', viewValue: 'Autowarn_Vorhersage' },
   ];
-  public weatherlayername = new FormControl<string>(this.weatherlayers[0]?.value ?? null);
-  public datesString: string[];
+  public weatherlayername = new FormControl<string | null>(this.weatherlayers[0]?.value ?? null);
+  public datesString = signal<string[]>([]);
 
   public legendurl = '';
   public layerCapsUrl = '';
-  public progressBar: IProgress = {
-    mode: 'indeterminate',
-    color: 'primary'
+  public progressBar:IProgress = {
+    mode: signal('indeterminate'),
+    color: signal('primary')
   };
 
   public layertitle = 'DWD Radar';
   public layerdescription = '';
   public dwdinfo: {
-    link: string,
-    title: string
+    link: string | null,
+    title: string | null
   } = { link: null, title: null };
 
 
-  map: olMap;
-  view: olView;
+  map!: olMap;
+  view!: olView;
   EPSGCODE = 'EPSG:3857';
-  capabilities: Icapabilities;
+  capabilities!: Icapabilities;
 
-  timeSource: TileWMS;
-  layer: TileLayer<TileWMS>;
+  timeSource!: TileWMS;
+  layer!: TileLayer<TileWMS>;
   /** EPSG:3857 */
-  fallbackExtent = [183082.1073087257, 5345076.652029778, 2017570.7861529556, 7786169.587345167];
+  fallbackExtent: Extent = [183082.1073087257, 5345076.652029778, 2017570.7861529556, 7786169.587345167];
   /** Muenchen */
-  public startState = {
-    title: 'München',
-    center: [1288323.189210665, 6134720.493257317],
-    zoom: 9,
-    time: null,
-    layer: this.weatherlayers[0]?.viewValue
+  public startState: { title: WritableSignal<string>; center: WritableSignal<number[]>; zoom:  WritableSignal<number>; time:  WritableSignal<string | undefined>; layer:  WritableSignal<string> } = {
+    title: signal('München'),
+    center: signal([1288323.189210665, 6134720.493257317]),
+    zoom: signal(9),
+    time: signal(undefined),
+    layer: signal(this.weatherlayers[0].viewValue)
   }
 
   currentLocation = {
     isLocated: false,
-    layer: null
+    layer: null as ReturnType<typeof addLocationLayer> | null
   }
 
   public currentState: {
-    zoom: number,
-    center: number[],
-    time: string,
-    layer: string
+    zoom: WritableSignal<number>,
+    center:WritableSignal<number[]>,
+    time: WritableSignal<string>,
+    layer: WritableSignal<string>
   };
 
   public reportPlaces: IPlaceItem[];
@@ -170,10 +172,10 @@ export class AppComponent implements OnInit, AfterViewInit, OnDestroy {
     this.currentState = {
       zoom: this.startState.zoom,
       center: this.startState.center,
-      time: this.startState.time,
+      time: signal(this.startState.time() || ''),
       layer: this.startState.layer
     };
-    const pl = initLocations()
+    const pl = initLocations();
     this.reportLocations = pl.locations;
     this.reportPlaces = pl.places;
   }
@@ -181,16 +183,16 @@ export class AppComponent implements OnInit, AfterViewInit, OnDestroy {
   public formatDate = formatDate;
 
   public isLoading() {
-    return this.progressBar.mode === 'indeterminate';
+    return this.progressBar.mode() === ('indeterminate');
   }
 
   /** get name e.g. Fachlayer.Wetter.Radar.Radar_wn-product_1x1km_ger -> Radar_wn-product_1x1km_ger */
   public getWmsUrl(layerName?: string) {
     if (layerName) {
-      const layerArray = this.weatherlayername.value.split('.');
+      const layerArray = this.weatherlayername.value?.split('.') ?? [];
       let _layerName = layerName;
       if (layerArray.length > 1) {
-        _layerName = layerArray.pop();
+        _layerName = layerArray.pop() ?? layerName;
       }
       return `https://maps.dwd.de/geoserver/dwd/${_layerName}/wms`;
     } else {
@@ -210,10 +212,10 @@ export class AppComponent implements OnInit, AfterViewInit, OnDestroy {
 
   public shareLink() {
     const link = getShareLink({
-      time: this.currentState.time,
-      zoom: this.currentState.zoom.toFixed(3),
-      center: this.currentState.center.map(i => i.toFixed(3)).join(','),
-      layer: this.weatherlayername.value
+      time: this.currentState.time() || undefined,
+      zoom: this.currentState.zoom().toFixed(3),
+      center: this.currentState.center().map(i => i.toFixed(3)).join(','),
+      layer: this.weatherlayername.value ?? undefined
     });
     this.pwaHelper.shareLink(link);
   }
@@ -240,8 +242,11 @@ export class AppComponent implements OnInit, AfterViewInit, OnDestroy {
     this.refresh();
   }
 
-  public setLayerOpacity(event) {
-    this.layer.setOpacity(parseFloat(event.target.value));
+  public setLayerOpacity(event: Event) {
+    const target = event.target;
+    if (target instanceof HTMLInputElement) {
+      this.layer.setOpacity(target.valueAsNumber);
+    }
   }
 
   public getLayerOpacity(): number {
@@ -256,7 +261,7 @@ export class AppComponent implements OnInit, AfterViewInit, OnDestroy {
     if (this.timeSource && this.timeSource.updateParams) {
 
       const time = new Date(value.now);
-      this.currentState.time = time.toISOString();
+      this.currentState.time.set(time.toISOString());
       this.timeSource.updateParams({ TIME: value.now });
 
     }
@@ -282,8 +287,8 @@ export class AppComponent implements OnInit, AfterViewInit, OnDestroy {
 
   initMap() {
     this.view = new olView({
-      center: this.startState.center,
-      zoom: this.startState.zoom,
+      center: this.startState.center(),
+      zoom: this.startState.zoom(),
       projection: this.EPSGCODE
     });
 
@@ -382,10 +387,10 @@ export class AppComponent implements OnInit, AfterViewInit, OnDestroy {
       this.weatherlayername.setValue(layerViewValue)
     }
     // console.log(this.weatherlayername.value);
-    return this.getWmsCaps(this.weatherlayername.value).then((caps) => {
+    return this.getWmsCaps(this.weatherlayername.value ?? undefined).then((caps) => {
       return caps;
     }).catch((err) => {
-      this.progressBar.mode = null;
+      this.progressBar.mode.set(null);
       const snack = this.snackbar.open(`GetCapabilities - ${err}`, 'Close');
       const sub = snack.onAction().subscribe(() => {
         sub.unsubscribe();
@@ -396,7 +401,7 @@ export class AppComponent implements OnInit, AfterViewInit, OnDestroy {
 
   // layer Name singe or layer.child.child.
   async getWmsCaps(layerName?: string) {
-    this.progressBar.mode = 'indeterminate';
+    this.progressBar.mode.set('indeterminate');
     /** store caps for layer in local sore and req time */
     const layerNameHash = layerName;
     const storeItemName = `lastLocalCpas_${layerNameHash}`;
@@ -407,33 +412,33 @@ export class AppComponent implements OnInit, AfterViewInit, OnDestroy {
     if (this.useCapsFromStore && localCaps) {
       // console.log('get cache caps local', layerNameHash, localCaps);
       this.capabilities = JSON.parse(localCaps) as Icapabilities;
-      this.progressBar.color = 'debug';
+      this.progressBar.color.set('debug');
       // console.log('cache caps', this.capabilities);
       return new Promise<Icapabilities>((resolve, reject) => {
         setTimeout(() => {
-          this.progressBar.mode = null;
+          this.progressBar.mode.set(null);
           resolve(this.capabilities);
         }, 1000);
       });
 
     } else {
       const cpasLoadTime = window.localStorage.getItem(storeItemTimeName);
-      const lastLoadTime = DateTime.fromISO(cpasLoadTime);
+      const lastLoadTime = DateTime.fromISO(cpasLoadTime ?? '');
       
       /** if caps in store and < 5 min old use this */
       if (localCaps && lastLoadTime.isValid && !checkIf5MinutesLater(lastLoadTime)) {
         this.capabilities = JSON.parse(localCaps) as Icapabilities;
-        this.progressBar.color = 'accent';
+        this.progressBar.color.set('accent');
         // console.log('get cache caps < 5min');
         return new Promise<Icapabilities>((resolve, reject) => {
           setTimeout(() => {
-            this.progressBar.mode = null;
+            this.progressBar.mode.set(null);
             resolve(this.capabilities);
           }, 500);
         });
       } else {
         /** if caps in store but > 5 min request new and store it again. */
-        this.progressBar.color = 'primary';
+        this.progressBar.color.set('primary');
         const parser = new WMSCapabilities();
         const url = this.getWmsUrl(layerName);
         // console.log('req new caps')
@@ -442,7 +447,7 @@ export class AppComponent implements OnInit, AfterViewInit, OnDestroy {
           if (response.ok) {
             const data = await response.text();
             // console.log('fresh caps');
-            this.progressBar.mode = null;
+            this.progressBar.mode.set(null);
             const caps = parser.read(data) as Icapabilities;
             window.localStorage.setItem(storeItemTimeName, DateTime.local().toISO());
             window.localStorage.setItem(storeItemName, JSON.stringify(caps));
@@ -476,19 +481,19 @@ export class AppComponent implements OnInit, AfterViewInit, OnDestroy {
       const zoom = query.get('zoom');
 
       if (time) {
-        this.currentState.time = time;
+        this.currentState.time.set(time);
       }
       if (center) {
-        this.currentState.center = center.split(',').map(i => parseFloat(i));
+        this.currentState.center.set(center.split(',').map(i => parseFloat(i)));
       }
       if (zoom) {
-        this.currentState.zoom = parseFloat(zoom);
+        this.currentState.zoom.set(parseFloat(zoom));
       }
     }
 
 
     // -----------------------------------
-    const layer = findLayerRecursive(allLayers, this.weatherlayername.value);
+    const layer = findLayerRecursive(allLayers, this.weatherlayername.value ?? '');
     //console.log('search layer', this.weatherlayername.value, layer,allLayers, );
 
     if (layer) {
@@ -497,39 +502,42 @@ export class AppComponent implements OnInit, AfterViewInit, OnDestroy {
       if ('Dimension' in layer && Array.isArray(layer.Dimension)) {
         const allDates = checkDimensionTime(layer.Dimension[0]);
         if (layerConfig && (layerConfig.startDate || layerConfig.endDate)) {
-          this.datesString = getDatesBetween(allDates, layerConfig.startDate, layerConfig.endDate);
+          const datesString = getDatesBetween(allDates, layerConfig.startDate, layerConfig.endDate);
+          this.datesString.set(datesString);
         } else {
-          this.datesString = allDates;
+          this.datesString.set(allDates);
         }
 
-        // here timeslider is finds the start date -> findClosestDate()
-        this.startState.time = this.datesString[0];
+        // timeslider finds the start date -> findClosestDate() only set start time for certen contitions
+        // const datesString = this.datesString();
+        // const stime = datesString[0] ?? undefined;
+        this.startState.time.set(undefined);
       } else {
-        this.datesString = [];
+        this.datesString.set([]);
         this.snackbar.open(`Layer without Time Dimension`, 'Close', {panelClass: ['style-success']});
       }
 
 
-
-      if (!refresh && this.datesString?.length) {
-        const startTimeIndex = this.datesString.indexOf(this.currentState.time);
+      const datesString = this.datesString();
+      if (!refresh && datesString?.length) {
+        const startTimeIndex = datesString.indexOf(this.currentState.time());
         if (startTimeIndex !== -1) {
           // here timeslider uses this date if existing
-          this.startState.time = this.datesString[startTimeIndex];
+          this.startState.time.set(datesString[startTimeIndex]);
         }
 
-        if (this.currentState.time && startTimeIndex === -1) {
-          this.snackbar.open(`Time ${this.currentState.time} not found, the default time is used!`, 'Close');
+        if (this.currentState.time() && startTimeIndex === -1) {
+          this.snackbar.open(`Time ${this.currentState.time()} not found, the default time is used!`, 'Close');
         }
       }
 
-      this.addLayer(layer, this.startState.time, { zoom: this.currentState.zoom, center: this.currentState.center }, layerConfig.popup);
+      this.addLayer(layer, this.startState.time(), { zoom: this.currentState.zoom(), center: this.currentState.center() }, layerConfig?.popup);
 
       if ('Style' in layer) {
-        this.legendurl = layer.Style[0].LegendURL[0].OnlineResource;
+        this.legendurl = layer.Style?.[0]?.LegendURL?.[0]?.OnlineResource ?? '';
       }
 
-      const url = this.getWmsUrl(this.weatherlayername.value);
+      const url = this.getWmsUrl(this.weatherlayername.value ?? undefined);
       this.layerCapsUrl = `${url}?service=WMS&version=1.3.0&request=GetCapabilities`
 
     } else {
@@ -538,15 +546,11 @@ export class AppComponent implements OnInit, AfterViewInit, OnDestroy {
     }
   }
 
-  addLayer(Layer, startTime: string, zoomCenter: { zoom?: number, center?: number[] }, popup?: boolean) {
-    let layersextent = Layer.BoundingBox.filter(item => item.crs === this.EPSGCODE);
-    if (!layersextent.length) {
-      layersextent = this.fallbackExtent;
-    } else {
-      layersextent = layersextent[0].extent;
-    }
+  addLayer(Layer: LayerEntity & { Abstract?: string | null }, startTime: string | undefined, zoomCenter: { zoom?: number, center?: number[] }, popup?: boolean) {
+    const layerExtent = Layer.BoundingBox?.find(item => item.crs === this.EPSGCODE)?.extent;
+    const layersextent: Extent = layerExtent?.length === 4 ? layerExtent as Extent : this.fallbackExtent;
     const tileWmsConfig: any = {
-      attributions: ['&copy; <a href="https://www.dwd.de/DE/service/copyright/copyright_node.html" target="_blank">DWD</a>'],
+      attributions: ['&copy; <a href="https://www.dwd.de/EN/service/legal_notice/legal_notice_node.html" target="_blank">DWD</a>'],
       url: this.getWmsUrl(),
       params: {
         LAYERS: `dwd:${Layer.Name}`,
@@ -574,7 +578,7 @@ export class AppComponent implements OnInit, AfterViewInit, OnDestroy {
     // layer.set('title',Layer.Title);
     this.layertitle = Layer.Title;
     // layer.set('description',Layer.Abstract)
-    this.layerdescription = Layer.Abstract;
+    this.layerdescription = Layer.Abstract ?? '';
     this.layer.setOpacity(0.7);
 
     const overlays = this.getOverlays();
@@ -589,19 +593,19 @@ export class AppComponent implements OnInit, AfterViewInit, OnDestroy {
     }
 
     const mapOnMove = this.map.on('moveend', (evt) => {
-      this.currentState.center = this.map.getView().getCenter();
-      this.currentState.zoom = this.map.getView().getZoom();
+      this.currentState.center.set(this.map.getView().getCenter() ?? this.currentState.center());
+      this.currentState.zoom.set(this.map.getView().getZoom() ?? this.currentState.zoom());
     });
     this.mapSubs.push(mapOnMove);
   }
 
   getOverlays() {
-    let layer: LayerGroup;
-    this.map.getLayers().forEach((_layer: LayerGroup) => {
-      if (_layer.get('name') === 'overlays') {
-        layer = _layer;
-      }
-    });
+    const layer = this.map.getLayers().getArray().find(candidate =>
+      candidate instanceof LayerGroup && candidate.get('name') === 'overlays'
+    );
+    if (!(layer instanceof LayerGroup)) {
+      throw new Error('Overlay layer group was not initialized');
+    }
     return layer;
   }
 }
