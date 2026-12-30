@@ -550,7 +550,7 @@ export class AppComponent implements OnInit, AfterViewInit, OnDestroy {
     const layerExtent = Layer.BoundingBox?.find(item => item.crs === this.EPSGCODE)?.extent;
     const layersextent: Extent = layerExtent?.length === 4 ? layerExtent as Extent : this.fallbackExtent;
     const tileWmsConfig: any = {
-      attributions: ['&copy; <a href="https://www.dwd.de/DE/service/copyright/copyright_node.html" target="_blank">DWD</a>'],
+      attributions: ['&copy; <a href="https://www.dwd.de/EN/service/legal_notice/legal_notice_node.html" target="_blank">DWD</a>'],
       url: this.getWmsUrl(),
       params: {
         LAYERS: `dwd:${Layer.Name}`,
