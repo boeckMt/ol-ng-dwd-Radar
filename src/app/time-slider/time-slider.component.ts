@@ -1,60 +1,125 @@
-import { Component, OnChanges, ChangeDetectionStrategy, SimpleChanges } from '@angular/core';
-import { Input, Output, EventEmitter } from '@angular/core';
-import { DatePipe, NgClass } from '@angular/common';
-import { findClosestDate } from '../utills';
-import { MatIconButton } from '@angular/material/button';
-import { MatIcon } from '@angular/material/icon';
-import { MatSlider, MatSliderThumb } from '@angular/material/slider';
-import { FormsModule } from '@angular/forms';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  computed,
+  effect,
+  input,
+  output,
+  signal,
+  untracked,
+} from "@angular/core";
+import { EventEmitter, Input, Output } from "@angular/core";
+import { DatePipe, NgClass } from "@angular/common";
+import { findClosestDate } from "../utills";
+import { MatIconButton } from "@angular/material/button";
+import { MatIcon } from "@angular/material/icon";
+import { MatSlider, MatSliderThumb } from "@angular/material/slider";
+import { FormsModule } from "@angular/forms";
 
 export interface IdateChange {
-  last: string | undefined; now: string; next: string | undefined;
+  last: string | undefined;
+  now: string;
+  next: string | undefined;
 }
 
 @Component({
-    selector: 'app-time-slider',
-    standalone: true,
-    templateUrl: './time-slider.component.html',
-    styleUrls: ['./time-slider.component.scss'],
-    providers: [DatePipe],
-    changeDetection: ChangeDetectionStrategy.Eager,
-    imports: [MatIconButton, MatIcon, NgClass, MatSlider, MatSliderThumb, FormsModule]
+  selector: "app-time-slider",
+  standalone: true,
+  templateUrl: "./time-slider.component.html",
+  styleUrls: ["./time-slider.component.scss"],
+  providers: [DatePipe],
+  imports: [
+    MatIconButton,
+    MatIcon,
+    NgClass,
+    MatSlider,
+    MatSliderThumb,
+    FormsModule,
+  ],
 })
-export class TimeSliderComponent implements OnChanges {
-
+export class TimeSliderComponent {
   /** ISO string dates UTC */
-  @Input() dates: string[] = [];
-  @Input() startTime?: string;
-  @Output('dateChange') change: EventEmitter<IdateChange> = new EventEmitter();
+  dates = input<string[]>([]);
+  startTime = input<string>();
+  dateChange = output<IdateChange>();
 
-  public sValue = 0;
-  public sMin = 0;
-  public sMax = 0;
+  public sValue = signal(0);
+  public sMin = signal(0);
+  public sMax = signal(0);
   public sStep = 1;
 
-  dValue = '';
+  dValue = signal("");
   playing = false;
   intervalID: any;
-  isdisabled = true;
+  isdisabled = signal(true);
   constructor(private datePipe: DatePipe) {
+    const init = effect(() => {
+      const dates = this.dates();
 
+      //change only if dates ochange
+      untracked(() => {
+        const startTime = this.startTime();
+        const sMin = this.sMin();
+        const sMax = this.sMax();
+
+        // only run when property "dates" is set
+        if (dates.length) {
+          this.isdisabled.set(false);
+          this.sMax.set(dates.length - 1);
+          this.dValue.set(dates[sMin]);
+
+          const dateIndex = findClosestDate(dates).dateBefore as number;
+          if (dateIndex !== -1) {
+            this.dValue.set(dates[dateIndex]);
+            this.sValue.set(dateIndex);
+          } else {
+            this.dValue.set(dates[sMax]);
+            this.sValue.set(sMax);
+          }
+
+          if (startTime) {
+            const startIndex = dates.indexOf(startTime);
+            console.log(dateIndex, dates[dateIndex]);
+            console.log(startTime, startIndex, dates[startIndex]);
+            console.log(dates);
+            if (startIndex !== -1) {
+              this.dValue.set(dates[startIndex]);
+              this.sValue.set(startIndex);
+            }
+          }
+
+          this.sliderOnChange();
+        } else {
+          this.isdisabled.set(true);
+        }
+      });
+
+      // init.destroy();
+    });
   }
 
   formatLabel = (value: number) => {
-    const now = (this.dates.length && this.sValue) ? this.datePipe.transform(this.dates[this.sValue], 'HH:mm') ?? value : value;
+    const dates = this.dates();
+    const sValue = this.sValue();
+    const now = (dates.length && sValue !== undefined)
+      ? this.datePipe.transform(dates[sValue], "HH:mm") || ""
+      : value.toString();
     return now;
-  }
+  };
 
-  setSlider(value: '+' | '-') {
-    if (value === '+') {
-      this.sValue += this.sStep;
-      if (this.sValue > this.sMax) {
-        this.sValue = this.sMax;
+  setSlider(value: "+" | "-") {
+    let v = this.sValue();
+    if (value === "+") {
+      v += this.sStep;
+      this.sValue.set(v);
+      if (this.sValue() > this.sMax()) {
+        this.sValue.set(this.sMax());
       }
     } else {
-      this.sValue -= this.sStep;
-      if (this.sValue < this.sMin) {
-        this.sValue = this.sMin;
+      v -= this.sStep;
+      this.sValue.set(v);
+      if (this.sValue() < this.sMin()) {
+        this.sValue.set(this.sMin());
       }
     }
     this.sliderOnChange();
@@ -65,12 +130,12 @@ export class TimeSliderComponent implements OnChanges {
     this.playing = !this.playing;
     // console.log(this.playing);
     if (this.playing) {
-      if (this.sValue === this.sMax) {
-        this.sValue = this.sMin;
+      if (this.sValue() === this.sMax()) {
+        this.sValue.set(this.sMin());
       }
       this.intervalID = setInterval(() => {
-        this.setSlider('+');
-        if (this.sValue === this.sMax) {
+        this.setSlider("+");
+        if (this.sValue() === this.sMax()) {
           clearInterval(this.intervalID);
           this.playing = false;
           // console.log(this.playing);
@@ -81,47 +146,17 @@ export class TimeSliderComponent implements OnChanges {
       clearInterval(this.intervalID);
       // console.log(this.playing);
     }
-
   }
 
-  sliderOnChange(_value?: unknown) {
-    this.dValue = this.dates[this.sValue] ?? '';
-    this.change.emit({
-      last: this.dates[this.sValue - 1],
-      now: this.dates[this.sValue] ?? '',
-      next: this.dates[this.sValue + 1]
+  sliderOnChange() {
+    const dates = this.dates();
+    const sValue = this.sValue();
+    console.log(sValue);
+    this.dValue.set(dates[sValue] ?? "");
+    this.dateChange.emit({
+      last: dates[sValue - 1],
+      now: dates[sValue],
+      next: dates[sValue + 1],
     });
   }
-
-  ngOnChanges(changes: SimpleChanges) {
-    // only run when property "dates" changed
-    if (changes['dates'] && changes['dates'].currentValue?.length) {
-      this.isdisabled = false;
-      this.sMax = this.dates.length - 1;
-      this.dValue = this.dates[this.sMin];
-
-
-      const dateIndex = findClosestDate(this.dates).dateBefore;
-      if (typeof dateIndex === 'number') {
-        this.dValue = this.dates[dateIndex];
-        this.sValue = dateIndex;
-      } else {
-        this.dValue = this.dates[this.sMax];
-        this.sValue = this.sMax;
-      }
-
-      if (this.startTime) {
-        const startIndex = this.dates.indexOf(this.startTime);
-        if (startIndex !== -1) {
-          this.dValue = this.dates[startIndex];
-          this.sValue = startIndex;
-        }
-      }
-
-      this.sliderOnChange();
-    }else{
-      this.isdisabled = true;
-    }
-  }
 }
-
